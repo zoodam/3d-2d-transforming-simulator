@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 공간 & 평면설계도 시뮬레이터 (방 1 세로 1.3배 확장)</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            overflow: hidden;
+            background-color: #12161f;
+            color: #f1f5f9;
+            user-select: none;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+        }
+        /* 좌측 상단 조작 가이드 패널 */
+        #hud-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            padding: 18px 20px;
+            width: 320px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+            z-index: 10;
+        }
+        #hud-panel h1 {
+            font-size: 16px;
+            font-weight: 700;
+            color: #38bdf8;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .guide-list {
+            list-style: none;
+            font-size: 13px;
+            line-height: 1.65;
+            color: #cbd5e1;
+            margin-bottom: 14px;
+        }
+        .guide-list b {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-family: monospace;
+        }
+        .legend {
+            display: flex;
+            gap: 10px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 12px;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 3px;
+        }
+        /* 우측 상단 뷰 모드 전환 버튼 */
+        #view-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+            z-index: 10;
+        }
+        .btn {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(10px);
+            color: #e2e8f0;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            padding: 10px 16px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+        .btn:hover {
+            background: rgba(30, 41, 59, 0.95);
+            border-color: #38bdf8;
+        }
+        .btn.active {
+            background: #0284c7;
+            border-color: #38bdf8;
+            color: #ffffff;
+        }
+        /* 우측 하단 2D 평면설계도 미니맵 / 전체 보기 패널 */
+        #floorplan-card {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            background: rgba(15, 23, 42, 0.92);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 14px;
+            padding: 16px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        #floorplan-card.expanded {
+            bottom: 50%;
+            right: 50%;
+            transform: translate(50%, 50%);
+            padding: 24px;
+            border-color: #38bdf8;
+        }
+        .fp-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            font-size: 13px;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+        .fp-toggle {
+            background: rgba(255, 255, 255, 0.1);
+            border: none;
+            color: #38bdf8;
+            font-size: 11px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .fp-toggle:hover {
+            background: rgba(56, 189, 248, 0.2);
+        }
+        #floorplan-svg {
+            display: block;
+            background: #0b0f17;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            border: 2px solid rgba(255, 255, 255, 0.7);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            display: none;
+        }
+        #toast {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(2, 132, 199, 0.9);
+            color: white;
+            padding: 8px 18px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 20;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+<div id="crosshair"></div>
+<div id="toast">1인칭 시점 활성화 (ESC로 커서 해제)</div>
+
+<div id="hud-panel">
+    <h1>🏠 3D 공간 시뮬레이터 (방 1 세로 ×1.3)</h1>
+    <ul class="guide-list">
+        <li>• <b>마우스 드래그 / 휠</b>: 조감도 회전 및 줌</li>
+        <li>• <b>1인칭 워킹 모드</b>: 캔버스 클릭 후 <b>W A S D</b> 이동</li>
+        <li>• <b>Q / E</b>: 시점 높이 낮추기 / 높이기</li>
+        <li>• <b>R</b>: 카메라 초기 위치로 리셋</li>
+    </ul>
+    <div class="legend">
+        <div class="legend-item"><span class="dot" style="background:#3b82f6;"></span>거실 (Blue)</div>
+        <div class="legend-item"><span class="dot" style="background:#22c55e;"></span>방 1 (Green)</div>
+        <div class="legend-item"><span class="dot" style="background:#eab308;"></span>방 2 (Yellow)</div>
+    </div>
+</div>
+
+<div id="view-controls">
+    <button class="btn active" id="btn-orbit" onclick="setMode('orbit')">조감도 (3D 뷰)</button>
+    <button class="btn" id="btn-fp" onclick="setMode('fp')">1인칭 걸어다니기</button>
+    <button class="btn" onclick="resetCamera()">시점 초기화</button>
+</div>
+
+<!-- 2D 평면설계도 패널 (방 1 세로 벽면 1.3배 확장: 7.0m -> 9.1m, 총 길이 19.0m -> 21.1m) -->
+<div id="floorplan-card">
+    <div class="fp-header">
+        <span>📐 2D 평면설계도 (방 1 세로 1.3배)</span>
+        <button class="fp-toggle" id="fp-expand-btn" onclick="toggleFloorplanSize()">확대 보기</button>
+    </div>
+    <svg id="floorplan-svg" width="240" height="348" viewBox="0 0 360 522">
+        <defs>
+            <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e293b" stroke-width="1"/>
+            </pattern>
+        </defs>
+        <rect width="360" height="522" fill="url(#grid)" />
+
+        <!-- 치수선 가이드 (방 1 세로 7.0m * 1.3 = 9.1m -> 182px) -->
+        <g stroke="#64748b" stroke-width="1" fill="#94a3b8" font-size="11" font-family="monospace">
+            <line x1="70" y1="35" x2="290" y2="35" />
+            <line x1="70" y1="30" x2="70" y2="40" />
+            <line x1="290" y1="30" x2="290" y2="40" />
+            <text x="180" y="28" text-anchor="middle">폭 11.0m</text>
+
+            <!-- 방 1 세로 치수선 (9.1m) -->
+            <line x1="312" y1="50" x2="312" y2="232" />
+            <line x1="307" y1="50" x2="317" y2="50" />
+            <line x1="307" y1="232" x2="317" y2="232" />
+            <text x="326" y="141" text-anchor="middle" transform="rotate(90 326 141)">9.1m (×1.3)</text>
+
+            <!-- 전체 세로 치수선 (21.1m = 9.1m + 6.0m + 6.0m) -->
+            <line x1="45" y1="50" x2="45" y2="472" />
+            <line x1="40" y1="50" x2="50" y2="50" />
+            <line x1="40" y1="472" x2="50" y2="472" />
+            <text x="35" y="261" text-anchor="middle" transform="rotate(-90 35 261)">총 길이 21.1m</text>
+        </g>
+
+        <!-- 공간 면적 영역 -->
+        <!-- 방 1 (초록색 - 상단, 세로 1.3배 확장: Y 50 ~ 232, 높이 182px = 9.1m) -->
+        <rect x="70" y="50" width="220" height="182" fill="rgba(34, 197, 94, 0.16)" />
+        <text x="180" y="136" fill="#4ade80" font-size="16" font-weight="bold" text-anchor="middle">방 1 (Room 1)</text>
+        <text x="180" y="156" fill="#86efac" font-size="11" text-anchor="middle">11.0m × 9.1m (세로 ×1.3)</text>
+
+        <!-- 거실 (파란색 - 중단 및 좌측 복도: Y 232 ~ 352, 복도 Y 352 ~ 472) -->
+        <path d="M 70 232 L 290 232 L 290 352 L 140 352 L 140 472 L 70 472 Z" fill="rgba(59, 130, 246, 0.16)" />
+        <text x="200" y="292" fill="#60a5fa" font-size="16" font-weight="bold" text-anchor="middle">거실 (Living Room)</text>
+        <text x="200" y="312" fill="#93c5fd" font-size="11" text-anchor="middle">11.0m × 6.0m + 좌측 복도</text>
+
+        <!-- 방 2 (노란색 - 하단 우측: Y 352 ~ 472) -->
+        <rect x="140" y="352" width="150" height="120" fill="rgba(234, 179, 8, 0.16)" />
+        <text x="215" y="410" fill="#facc15" font-size="16" font-weight="bold" text-anchor="middle">방 2 (Room 2)</text>
+        <text x="215" y="430" fill="#fef08a" font-size="11" text-anchor="middle">7.5m × 6.0m</text>
+
+        <!-- 벽체 -->
+        <g stroke-linecap="square" stroke-width="6">
+            <!-- 방 1 외벽 (초록 - 가로 11.0m 유지, 세로 벽면만 7.0m -> 9.1m로 1.3배 확장) -->
+            <line x1="70" y1="50" x2="290" y2="50" stroke="#22c55e" />
+            <line x1="70" y1="50" x2="70" y2="232" stroke="#22c55e" />
+            <line x1="290" y1="50" x2="290" y2="232" stroke="#22c55e" />
+            <!-- 방 1 - 거실 사이 벽 (우측 문 개구부) -->
+            <line x1="70" y1="232" x2="225" y2="232" stroke="#22c55e" />
+
+            <!-- 거실 외벽 (파랑) -->
+            <line x1="70" y1="232" x2="70" y2="472" stroke="#3b82f6" />
+            <line x1="290" y1="232" x2="290" y2="352" stroke="#3b82f6" />
+
+            <!-- 방 2 벽체 (노랑) -->
+            <line x1="195" y1="352" x2="290" y2="352" stroke="#eab308" />
+            <line x1="140" y1="352" x2="140" y2="472" stroke="#eab308" />
+            <line x1="290" y1="352" x2="290" y2="472" stroke="#eab308" />
+            <line x1="140" y1="472" x2="290" y2="472" stroke="#eab308" />
+        </g>
+
+        <!-- 문 개구부(Opening) 표기 -->
+        <g stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3" fill="none">
+            <!-- 방 1 문 -->
+            <line x1="225" y1="232" x2="287" y2="232" />
+            <path d="M 225 232 A 60 60 0 0 0 285 292" stroke-opacity="0.5" />
+            <!-- 방 2 문 -->
+            <line x1="143" y1="352" x2="195" y2="352" />
+            <path d="M 195 352 A 52 52 0 0 1 143 404" stroke-opacity="0.5" />
+            <!-- 하단 복도 개방부 -->
+            <line x1="73" y1="472" x2="137" y2="472" />
+        </g>
+        <text x="256" y="224" fill="#cbd5e1" font-size="10" text-anchor="middle">문 (Door 1)</text>
+        <text x="169" y="344" fill="#cbd5e1" font-size="10" text-anchor="middle">문 (Door 2)</text>
+        <text x="105" y="487" fill="#93c5fd" font-size="10" text-anchor="middle">복도 출입</text>
+
+        <!-- 실시간 플레이어 위치 마커 -->
+        <g id="player-marker" transform="translate(180, 292)">
+            <circle cx="0" cy="0" r="6" fill="#f43f5e" stroke="#ffffff" stroke-width="2" />
+            <polygon id="player-dir" points="0,-13 -5,-5 5,-5" fill="#f43f5e" />
+        </g>
+    </svg>
+</div>
+
+<script>
+    // 1. 기본 씬, 카메라, 렌더러 설정
+    const SCALE = 2.5;
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xeef2f6);
+    scene.fog = new THREE.Fog(0xeef2f6, 38, 100);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 210);
+    camera.position.set(14.0, 22.0, 19.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // 2. 조명 설정
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.65);
+    dirLight.position.set(18, 32, 22);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 85;
+    const d = 20;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    // 바닥 그리드
+    const gridHelper = new THREE.GridHelper(60, 60, 0xcbd5e1, 0xe2e8f0);
+    gridHelper.position.y = 0.001;
+    scene.add(gridHelper);
+
+    // 전체 바닥 메쉬
+    const groundGeo = new THREE.PlaneGeometry(85, 85);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 3. 정제된 3D 건축 모델 생성
+    // 앞서 늘리지 않았던 방 1의 세로 벽면(깊이)을 1.3배로 확장:
+    // 기존 방 1 깊이: 7.0m (Z: -9.5m ~ -2.5m) -> 1.3배 = 9.1m (Z: -11.6m ~ -2.5m)
+    // 가로는 원래대로 11.0m (-5.5m ~ +5.5m) 유지
+    const WALL_HEIGHT = 3.0;
+    const WALL_THICK = 0.25;
+    const DOOR_HEIGHT = 2.3;
+
+    const R1_FRONT_Z = -1.0 * SCALE;                 // -2.5m (거실과 맞닿은 벽 위치 유지)
+    const R1_DEPTH = (2.8 * 1.3) * SCALE;            // 9.1m (기존 7.0m * 1.3)
+    const R1_BACK_Z = R1_FRONT_Z - R1_DEPTH;         // -11.6m
+    const R1_CENTER_Z = (R1_FRONT_Z + R1_BACK_Z) / 2; // -7.05m
+
+    const materials = {
+        living: new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.55, metalness: 0.05 }),
+        livingFloor: new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.85 }),
+        room1: new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.55, metalness: 0.05 }),
+        room1Floor: new THREE.MeshStandardMaterial({ color: 0xdcfce7, roughness: 0.85 }),
+        room2: new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.55, metalness: 0.05 }),
+        room2Floor: new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.85 }),
+        edge: new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.25 })
+    };
+
+    function createWall(x1, z1, x2, z2, mat, height = WALL_HEIGHT, yOffset = 0) {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const length = Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.01) return;
+
+        const geo = new THREE.BoxGeometry(length + WALL_THICK * 0.5, height, WALL_THICK);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set((x1 + x2) / 2, yOffset + height / 2, (z1 + z2) / 2);
+        mesh.rotation.y = -Math.atan2(dz, dx);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+
+        const edges = new THREE.EdgesGeometry(geo);
+        const line = new THREE.LineSegments(edges, materials.edge);
+        mesh.add(line);
+
+        scene.add(mesh);
+    }
+
+    function createFloorZone(x, z, w, d, mat) {
+        const geo = new THREE.BoxGeometry(w, 0.03, d);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, 0.015, z);
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+    }
+
+    // --- 바닥 구역 표시 ---
+    // 방 1 (Z: -11.6 ~ -2.5, X: -5.5 ~ +5.5 -> 11.0m × 9.1m)
+    createFloorZone(0, R1_CENTER_Z, 4.4 * SCALE, R1_DEPTH, materials.room1Floor);
+    // 거실 메인 (Z: -2.5 ~ 3.5, X: -5.5 ~ +5.5 -> 11.0m × 6.0m)
+    createFloorZone(0, 0.2 * SCALE, 4.4 * SCALE, 2.4 * SCALE, materials.livingFloor);
+    // 거실 좌측 복도 (Z: 3.5 ~ 9.5, X: -5.5 ~ -2.0 -> 3.5m × 6.0m)
+    createFloorZone(-1.5 * SCALE, 2.6 * SCALE, 1.4 * SCALE, 2.4 * SCALE, materials.livingFloor);
+    // 방 2 (Z: 3.5 ~ 9.5, X: -2.0 ~ +5.5 -> 7.5m × 6.0m)
+    createFloorZone(0.7 * SCALE, 2.6 * SCALE, 3.0 * SCALE, 2.4 * SCALE, materials.room2Floor);
+
+    // --- 벽면 생성 ---
+    // [초록색: 방 1 - 세로 벽면(좌/우 외벽) 1.3배 확장]
+    createWall(-2.2 * SCALE, R1_BACK_Z, 2.2 * SCALE, R1_BACK_Z, materials.room1);     // 뒷벽 (11.0m)
+    createWall(-2.2 * SCALE, R1_BACK_Z, -2.2 * SCALE, R1_FRONT_Z, materials.room1);  // 좌측 세로 외벽 (9.1m)
+    createWall(2.2 * SCALE, R1_BACK_Z, 2.2 * SCALE, R1_FRONT_Z, materials.room1);    // 우측 세로 외벽 (9.1m)
+    // 방 1 - 거실 칸막이 벽 & 문 상단 인방
+    createWall(-2.2 * SCALE, R1_FRONT_Z, 0.9 * SCALE, R1_FRONT_Z, materials.room1);
+    createWall(0.9 * SCALE, R1_FRONT_Z, 2.2 * SCALE, R1_FRONT_Z, materials.room1, WALL_HEIGHT - DOOR_HEIGHT, DOOR_HEIGHT);
+
+    // [파란색: 거실]
+    createWall(-2.2 * SCALE, -1.0 * SCALE, -2.2 * SCALE, 3.8 * SCALE, materials.living);
+    createWall(2.2 * SCALE, -1.0 * SCALE, 2.2 * SCALE, 1.4 * SCALE, materials.living);
+
+    // [노란색: 방 2]
+    createWall(-0.8 * SCALE, 1.4 * SCALE, 0.3 * SCALE, 1.4 * SCALE, materials.room2, WALL_HEIGHT - DOOR_HEIGHT, DOOR_HEIGHT);
+    createWall(0.3 * SCALE, 1.4 * SCALE, 2.2 * SCALE, 1.4 * SCALE, materials.room2);
+    createWall(-0.8 * SCALE, 1.4 * SCALE, -0.8 * SCALE, 3.8 * SCALE, materials.room2);
+    createWall(2.2 * SCALE, 1.4 * SCALE, 2.2 * SCALE, 3.8 * SCALE, materials.room2);
+    createWall(-0.8 * SCALE, 3.8 * SCALE, 2.2 * SCALE, 3.8 * SCALE, materials.room2);
+
+    // 4. 컨트롤 및 시점 모드 관리
+    let currentMode = 'orbit';
+    const orbitControls = new THREE.OrbitControls(camera, renderer.domElement);
+    orbitControls.enableDamping = true;
+    orbitControls.dampingFactor = 0.06;
+    orbitControls.target.set(0, 1.2, -1.0);
+
+    let yaw = 0;
+    let pitch = -0.15;
+    const keys = {};
+
+    function showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.textContent = msg;
+        toast.style.opacity = '1';
+        setTimeout(() => { toast.style.opacity = '0'; }, 2400);
+    }
+
+    function setMode(mode) {
+        currentMode = mode;
+        document.getElementById('btn-orbit').classList.toggle('active', mode === 'orbit');
+        document.getElementById('btn-fp').classList.toggle('active', mode === 'fp');
+
+        if (mode === 'orbit') {
+            orbitControls.enabled = true;
+            document.getElementById('crosshair').style.display = 'none';
+            if (document.pointerLockElement) document.exitPointerLock();
+            resetCamera();
+        } else {
+            orbitControls.enabled = false;
+            document.getElementById('crosshair').style.display = 'block';
+            camera.position.set(0, 1.65, 0.5);
+            yaw = 0;
+            pitch = 0;
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = yaw;
+            camera.rotation.x = pitch;
+            showToast('화면을 클릭하면 마우스로 둘러볼 수 있습니다 (W/A/S/D 이동)');
+        }
+    }
+
+    function resetCamera() {
+        if (currentMode === 'orbit') {
+            camera.position.set(14.0, 22.0, 19.5);
+            orbitControls.target.set(0, 1.2, -1.0);
+            orbitControls.update();
+        } else {
+            camera.position.set(0, 1.65, 0.5);
+            yaw = 0;
+            pitch = 0;
+            camera.rotation.set(0, 0, 0);
+        }
+    }
+
+    // 1인칭 PointerLock 이벤트
+    renderer.domElement.addEventListener('click', () => {
+        if (currentMode === 'fp' && document.pointerLockElement !== renderer.domElement) {
+            renderer.domElement.requestPointerLock();
+        }
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (currentMode === 'fp' && document.pointerLockElement === renderer.domElement) {
+            yaw -= e.movementX * 0.0022;
+            pitch -= e.movementY * 0.0022;
+            pitch = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, pitch));
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = yaw;
+            camera.rotation.x = pitch;
+        }
+    });
+
+    window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (e.code === 'KeyR') resetCamera();
+    });
+    window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+    });
+
+    // 2D 평면설계도 확대/축소 토글
+    let isFpExpanded = false;
+    function toggleFloorplanSize() {
+        isFpExpanded = !isFpExpanded;
+        const card = document.getElementById('floorplan-card');
+        const svg = document.getElementById('floorplan-svg');
+        const btn = document.getElementById('fp-expand-btn');
+
+        card.classList.toggle('expanded', isFpExpanded);
+        if (isFpExpanded) {
+            svg.setAttribute('width', '400');
+            svg.setAttribute('height', '580');
+            btn.textContent = '축소 (미니맵)';
+        } else {
+            svg.setAttribute('width', '240');
+            svg.setAttribute('height', '348');
+            btn.textContent = '확대 보기';
+        }
+    }
+
+    // 5. 실시간 미니맵 플레이어 동기화
+    const playerMarker = document.getElementById('player-marker');
+
+    function updateMinimap() {
+        // 3D 좌표 (X: -5.5 ~ +5.5, Z: -11.6 ~ +9.5) -> SVG 좌표 (X: 70 ~ 290, Y: 50 ~ 472)
+        // 스케일: 1m = 20px (50 / 2.5), 3D 원점(0, 0)은 SVG(180, 282)
+        const svgX = 180 + camera.position.x * (50 / SCALE);
+        const svgY = 282 + camera.position.z * (50 / SCALE);
+
+        const clampedX = Math.max(20, Math.min(340, svgX));
+        const clampedY = Math.max(20, Math.min(502, svgY));
+
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        const angleDeg = Math.atan2(dir.x, -dir.z) * (180 / Math.PI);
+
+        playerMarker.setAttribute('transform', `translate(${clampedX.toFixed(1)}, ${clampedY.toFixed(1)}) rotate(${angleDeg.toFixed(1)})`);
+    }
+
+    // 6. 애니메이션 루프
+    function animate() {
+        requestAnimationFrame(animate);
+
+        if (currentMode === 'orbit') {
+            orbitControls.update();
+        } else {
+            const speed = 0.11;
+            const forward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+            const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+            if (keys['KeyW'] || keys['ArrowUp']) camera.position.addScaledVector(forward, speed);
+            if (keys['KeyS'] || keys['ArrowDown']) camera.position.addScaledVector(forward, -speed);
+            if (keys['KeyA'] || keys['ArrowLeft']) camera.position.addScaledVector(right, -speed);
+            if (keys['KeyD'] || keys['ArrowRight']) camera.position.addScaledVector(right, speed);
+            if (keys['KeyQ']) camera.position.y = Math.max(0.5, camera.position.y - speed * 0.7);
+            if (keys['KeyE']) camera.position.y = Math.min(18.0, camera.position.y + speed * 0.7);
+        }
+
+        updateMinimap();
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+</script>
+</body>
+</html>
